@@ -1,0 +1,40 @@
+"""
+Database connection and session management for SmartLoan AI using SQLAlchemy and SQLite.
+"""
+import os
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
+from backend.config import settings
+
+# Ensure database directory exists
+db_dir = os.path.dirname(settings.DATABASE_URL.replace("sqlite:///", ""))
+if db_dir:
+    os.makedirs(db_dir, exist_ok=True)
+
+engine = create_engine(
+    settings.DATABASE_URL,
+    connect_args={"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {}
+)
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+Base = declarative_base()
+
+
+def get_db():
+    """
+    FastAPI dependency yielding a database session.
+    """
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def init_db():
+    """
+    Creates all database tables.
+    """
+    from backend import models
+    Base.metadata.create_all(bind=engine)

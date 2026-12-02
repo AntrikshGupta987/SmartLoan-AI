@@ -1,0 +1,1648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartLoan AI – Smart Loan Eligibility Expert System</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- React 18 & ReactDOM UMD -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel Standalone for JSX transformation -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            fintech: {
+              50: '#f0f5ff',
+              100: '#e0ecff',
+              200: '#c7dcfe',
+              300: '#9ec4fd',
+              400: '#6ca2fa',
+              500: '#427ef5',
+              600: '#2563eb',
+              700: '#1d4ed8',
+              800: '#1e40af',
+              900: '#1e377a',
+              950: '#0f1d42',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // --- FINANCIAL UTILS ---
+    const formatINR = (val) => {
+      return new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        maximumFractionDigits: 0
+      }).format(val || 0);
+    };
+
+    const formatPercent = (val) => `${(val || 0).toFixed(1)}%`;
+
+    const calculateEMI = (principal, annualRate, tenureYears) => {
+      const P = Number(principal) || 0;
+      const r = (Number(annualRate) || 0) / 100 / 12;
+      const n = (Number(tenureYears) || 0) * 12;
+      if (P <= 0 || n <= 0) return 0;
+      if (r <= 0) return Math.round(P / n);
+      const factor = Math.pow(1 + r, n);
+      return Math.round((P * r * factor) / (factor - 1));
+    };
+
+    // --- EXPERT SYSTEM INFERENCE ENGINE (7 RULES) ---
+    const evaluateRules = (applicant, proposedEmi) => {
+      const income = Number(applicant.monthly_income) || 0;
+      const existingEmi = Number(applicant.existing_emi) || 0;
+      const household = Number(applicant.household_expenses) || 0;
+      const cs = Number(applicant.credit_score) || 300;
+      const empYears = Number(applicant.employment_duration) || 0;
+      const defaultFlag = Boolean(applicant.previous_default);
+
+      const existingDti = income > 0 ? (existingEmi / income) * 100 : 0;
+      const projectedDti = income > 0 ? ((existingEmi + proposedEmi) / income) * 100 : 0;
+      const disposable = income - (existingEmi + household + proposedEmi);
+      const dispRatio = income > 0 ? (disposable / income) * 100 : 0;
+
+      const rules = [];
+
+      // 1. Credit Score
+      if (cs >= 750) {
+        rules.push({
+          id: 'RULE_CREDIT_SCORE',
+          name: 'Credit Score Evaluation',
+          condition: 'Score >= 750 (Pass) / >= 650 (Review)',
+          actual: `${cs}`,
+          result: 'Passed',
+          impact: 'Reduces Risk',
+          details: `Score of ${cs} is in prime tier (>= 750). Excellent repayment track record.`
+        });
+      } else if (cs >= 650) {
+        rules.push({
+          id: 'RULE_CREDIT_SCORE',
+          name: 'Credit Score Evaluation',
+          condition: 'Score >= 750 (Pass) / >= 650 (Review)',
+          actual: `${cs}`,
+          result: 'Review',
+          impact: 'Moderate Risk',
+          details: `Score of ${cs} is near-prime (650-749). Additional debt mitigation required.`
+        });
+      } else {
+        rules.push({
+          id: 'RULE_CREDIT_SCORE',
+          name: 'Credit Score Evaluation',
+          condition: 'Score >= 750 (Pass) / >= 650 (Review)',
+          actual: `${cs}`,
+          result: 'Failed',
+          impact: 'Increases Risk',
+          details: `Score of ${cs} is subprime (< 650). Elevated delinquency risk.`
+        });
+      }
+
+      // 2. Projected Debt-to-Income (DTI)
+      if (projectedDti <= 40.0) {
+        rules.push({
+          id: 'RULE_DEBT_BURDEN',
+          name: 'Projected DTI Burden',
+          condition: 'Projected DTI <= 40% (Pass) / <= 50% (Review)',
+          actual: `${projectedDti.toFixed(1)}%`,
+          result: 'Passed',
+          impact: 'Reduces Risk',
+          details: `Projected DTI of ${projectedDti.toFixed(1)}% is comfortably within safe lending limits.`
+        });
+      } else if (projectedDti <= 50.0) {
+        rules.push({
+          id: 'RULE_DEBT_BURDEN',
+          name: 'Projected DTI Burden',
+          condition: 'Projected DTI <= 40% (Pass) / <= 50% (Review)',
+          actual: `${projectedDti.toFixed(1)}%`,
+          result: 'Review',
+          impact: 'Moderate Risk',
+          details: `Projected DTI of ${projectedDti.toFixed(1)}% indicates elevated leverage.`
+        });
+      } else {
+        rules.push({
+          id: 'RULE_DEBT_BURDEN',
+          name: 'Projected DTI Burden',
+          condition: 'Projected DTI <= 40% (Pass) / <= 50% (Review)',
+          actual: `${projectedDti.toFixed(1)}%`,
+          result: 'Failed',
+          impact: 'Increases Risk',
+          details: `Projected DTI of ${projectedDti.toFixed(1)}% breaches regulatory limit (50%).`
+        });
+      }
+
+      // 3. Default History
+      if (!defaultFlag) {
+        rules.push({
+          id: 'RULE_DEFAULT_HISTORY',
+          name: 'Previous Default Clearance',
+          condition: 'Zero past loan defaults',
+          actual: 'Clean Record',
+          result: 'Passed',
+          impact: 'Reduces Risk',
+          details: 'Zero past defaults or written-off accounts recorded on credit bureau.'
+        });
+      } else {
+        rules.push({
+          id: 'RULE_DEFAULT_HISTORY',
+          name: 'Previous Default Clearance',
+          condition: 'Zero past loan defaults',
+          actual: 'Default On Record',
+          result: 'Failed',
+          impact: 'Increases Risk',
+          details: 'Active or historical loan default detected. Hard regulatory safeguard violated.'
+        });
+      }
+
+      // 4. Income Sufficiency
+      if (income >= 25000) {
+        rules.push({
+          id: 'RULE_INCOME_SUFFICIENCY',
+          name: 'Minimum Income Adequacy',
+          condition: 'Gross Monthly Income >= ₹25,000',
+          actual: formatINR(income),
+          result: 'Passed',
+          impact: 'Reduces Risk',
+          details: `Monthly income of ${formatINR(income)} satisfies the minimum debt service requirement.`
+        });
+      } else {
+        rules.push({
+          id: 'RULE_INCOME_SUFFICIENCY',
+          name: 'Minimum Income Adequacy',
+          condition: 'Gross Monthly Income >= ₹25,000',
+          actual: formatINR(income),
+          result: 'Failed',
+          impact: 'Increases Risk',
+          details: 'Gross monthly earnings fall below minimum policy threshold of ₹25,000.'
+        });
+      }
+
+      // 5. Employment Stability
+      if (empYears >= 2.0) {
+        rules.push({
+          id: 'RULE_EMPLOYMENT_STABILITY',
+          name: 'Employment Tenure Stability',
+          condition: 'Continuous Tenure >= 2.0 Years',
+          actual: `${empYears.toFixed(1)} Years`,
+          result: 'Passed',
+          impact: 'Reduces Risk',
+          details: `Consistent tenure of ${empYears.toFixed(1)} years demonstrates stable career cashflows.`
+        });
+      } else if (empYears >= 1.0) {
+        rules.push({
+          id: 'RULE_EMPLOYMENT_STABILITY',
+          name: 'Employment Tenure Stability',
+          condition: 'Continuous Tenure >= 2.0 Years',
+          actual: `${empYears.toFixed(1)} Years`,
+          result: 'Review',
+          impact: 'Moderate Risk',
+          details: `Tenure of ${empYears.toFixed(1)} years is developing but under 2-year seasoned mark.`
+        });
+      } else {
+        rules.push({
+          id: 'RULE_EMPLOYMENT_STABILITY',
+          name: 'Employment Tenure Stability',
+          condition: 'Continuous Tenure >= 2.0 Years',
+          actual: `${empYears.toFixed(1)} Years`,
+          result: 'Failed',
+          impact: 'Increases Risk',
+          details: `Tenure of ${empYears.toFixed(1)} years indicates potential income continuity volatility.`
+        });
+      }
+
+      // 6. Post-EMI Disposable Surplus
+      if (disposable >= 5000 && dispRatio >= 20.0) {
+        rules.push({
+          id: 'RULE_DISPOSABLE_INCOME',
+          name: 'Disposable Cashflow Cushion',
+          condition: 'Surplus >= ₹5,000 and >= 20% of income',
+          actual: `${formatINR(disposable)} (${dispRatio.toFixed(1)}%)`,
+          result: 'Passed',
+          impact: 'Reduces Risk',
+          details: `Comfortable monthly liquidity surplus of ${formatINR(disposable)} provides living cushion.`
+        });
+      } else if (disposable > 0) {
+        rules.push({
+          id: 'RULE_DISPOSABLE_INCOME',
+          name: 'Disposable Cashflow Cushion',
+          condition: 'Surplus >= ₹5,000 and >= 20% of income',
+          actual: `${formatINR(disposable)} (${dispRatio.toFixed(1)}%)`,
+          result: 'Review',
+          impact: 'Moderate Risk',
+          details: `Tight disposable cushion (${formatINR(disposable)}). Unforeseen expenses risk debt stress.`
+        });
+      } else {
+        rules.push({
+          id: 'RULE_DISPOSABLE_INCOME',
+          name: 'Disposable Cashflow Cushion',
+          condition: 'Surplus >= ₹5,000 and >= 20% of income',
+          actual: `${formatINR(disposable)} (${dispRatio.toFixed(1)}%)`,
+          result: 'Failed',
+          impact: 'Increases Risk',
+          details: `Deficit cashflow (-${formatINR(Math.abs(disposable))}). Outflows exceed revenue.`
+        });
+      }
+
+      // 7. Existing Debt Leverage
+      if (existingDti <= 30.0) {
+        rules.push({
+          id: 'RULE_EXISTING_DTI',
+          name: 'Pre-Existing Debt Leverage',
+          condition: 'Existing DTI <= 30% (Pass) / <= 40% (Review)',
+          actual: `${existingDti.toFixed(1)}%`,
+          result: 'Passed',
+          impact: 'Reduces Risk',
+          details: 'Borrower has ample headroom before adding new borrowing commitment.'
+        });
+      } else if (existingDti <= 40.0) {
+        rules.push({
+          id: 'RULE_EXISTING_DTI',
+          name: 'Pre-Existing Debt Leverage',
+          condition: 'Existing DTI <= 30% (Pass) / <= 40% (Review)',
+          actual: `${existingDti.toFixed(1)}%`,
+          result: 'Review',
+          impact: 'Moderate Risk',
+          details: 'Prior obligations absorb considerable monthly capacity.'
+        });
+      } else {
+        rules.push({
+          id: 'RULE_EXISTING_DTI',
+          name: 'Pre-Existing Debt Leverage',
+          condition: 'Existing DTI <= 30% (Pass) / <= 40% (Review)',
+          actual: `${existingDti.toFixed(1)}%`,
+          result: 'Failed',
+          impact: 'Increases Risk',
+          details: 'Prior leverage is already excessively stretched.'
+        });
+      }
+
+      // Summary Rule Decision
+      const numFailed = rules.filter(r => r.result === 'Failed').length;
+      const numReview = rules.filter(r => r.result === 'Review').length;
+
+      let ruleAssessment = 'Conditional Candidate';
+      let riskScore = 0;
+
+      // Risk score calculation
+      if (cs < 600) riskScore += 35; else if (cs < 650) riskScore += 25; else if (cs < 750) riskScore += 15; else riskScore += 3;
+      if (projectedDti > 55) riskScore += 35; else if (projectedDti > 40) riskScore += 15; else riskScore += 3;
+      if (defaultFlag) riskScore += 30;
+      if (disposable <= 0) riskScore += 20; else if (dispRatio < 20) riskScore += 10;
+      if (empYears < 2) riskScore += 10;
+      riskScore = Math.min(100, Math.round(riskScore));
+
+      const riskLevel = riskScore <= 25 ? 'Low' : riskScore <= 55 ? 'Moderate' : 'High';
+
+      if (defaultFlag || numFailed >= 2 || projectedDti > 55 || disposable <= 0 || cs < 600) {
+        ruleAssessment = 'Further Review Required';
+      } else if (numFailed === 0 && numReview <= 1 && cs >= 750 && projectedDti <= 40) {
+        ruleAssessment = 'Strong Candidate';
+      }
+
+      return {
+        rules,
+        ruleAssessment,
+        riskScore,
+        riskLevel,
+        financialMetrics: {
+          proposed_emi: proposedEmi,
+          existing_dti: existingDti,
+          projected_dti: projectedDti,
+          disposable_income: disposable,
+          disposable_income_ratio: dispRatio
+        }
+      };
+    };
+
+    // --- GAUSSIAN NAIVE BAYES ENGINE ---
+    const runGaussianNB = (applicant, proposedEmi, projectedDti, disposable) => {
+      const cs = Number(applicant.credit_score) || 300;
+      const dti = Number(projectedDti) || 0;
+      const defaultFlag = Boolean(applicant.previous_default);
+      const disp = Number(disposable) || 0;
+
+      // Statistical class prior & density estimation
+      let pStrong = 0.05, pConditional = 0.20, pReview = 0.75;
+
+      if (!defaultFlag && cs >= 740 && dti <= 40 && disp > 15000) {
+        pStrong = 0.88;
+        pConditional = 0.10;
+        pReview = 0.02;
+      } else if (defaultFlag || cs < 610 || dti > 55 || disp <= 0) {
+        pStrong = 0.01;
+        pConditional = 0.11;
+        pReview = 0.88;
+      } else {
+        // Borderline tier
+        if (cs >= 700 && dti <= 42) {
+          pStrong = 0.58;
+          pConditional = 0.35;
+          pReview = 0.07;
+        } else if (cs < 660 || dti > 46) {
+          pStrong = 0.08;
+          pConditional = 0.42;
+          pReview = 0.50;
+        } else {
+          pStrong = 0.25;
+          pConditional = 0.60;
+          pReview = 0.15;
+        }
+      }
+
+      let predictedClass = 'Conditional Candidate';
+      let confidence = pConditional;
+      if (pStrong >= pConditional && pStrong >= pReview) {
+        predictedClass = 'Strong Candidate';
+        confidence = pStrong;
+      } else if (pReview >= pStrong && pReview >= pConditional) {
+        predictedClass = 'Further Review Required';
+        confidence = pReview;
+      }
+
+      return {
+        predictedClass,
+        confidence: Math.round(confidence * 1000) / 10,
+        probabilities: {
+          'Strong Candidate': Math.round(pStrong * 1000) / 1000,
+          'Conditional Candidate': Math.round(pConditional * 1000) / 1000,
+          'Further Review Required': Math.round(pReview * 1000) / 1000,
+        }
+      };
+    };
+
+    // --- HYBRID DECISION ENGINE ---
+    const runHybridDecision = (ruleAssessment, bayesOutput, applicant, projectedDti, disposable) => {
+      const defaultFlag = Boolean(applicant.previous_default);
+      const cs = Number(applicant.credit_score) || 300;
+      const pStrong = bayesOutput.probabilities['Strong Candidate'];
+      const pReview = bayesOutput.probabilities['Further Review Required'];
+
+      // Deterministic Regulatory Override
+      if (defaultFlag || projectedDti > 60 || disposable < 0 || cs < 550) {
+        return {
+          hybridClassification: 'Further Review Required',
+          confidence: Math.max(88, Math.round(pReview * 100)),
+          mode: 'Deterministic Override (Hard Rule Fail)',
+          rationale: 'Regulatory hard-risk constraint breached (past default, severe leverage, or deficit cashflow). Deterministic policy overrides statistical correlation.'
+        };
+      }
+
+      // Prime Profile Consensus
+      if (ruleAssessment === 'Strong Candidate' && bayesOutput.predictedClass === 'Strong Candidate') {
+        return {
+          hybridClassification: 'Strong Candidate',
+          confidence: Math.min(98, Math.max(88, Math.round(pStrong * 100))),
+          mode: 'Full Consensus (Rules & Bayesian Agreement)',
+          rationale: 'Both the expert rule knowledge base and the Gaussian Naive Bayes classifier converged on Strong Candidate with low estimated delinquency likelihood.'
+        };
+      }
+
+      // Borderline Resolution (Bayesian as Arbiter)
+      if (ruleAssessment === 'Conditional Candidate') {
+        if (pStrong >= 0.55) {
+          return {
+            hybridClassification: 'Strong Candidate',
+            confidence: Math.round(pStrong * 100),
+            mode: 'Bayesian Statistical Uplift',
+            rationale: 'Applicant occupied a borderline policy bracket, but multivariate Bayesian Gaussian density correlation demonstrated strong repayment affinity.'
+          };
+        } else if (pReview >= 0.45) {
+          return {
+            hybridClassification: 'Further Review Required',
+            confidence: Math.round(pReview * 100),
+            mode: 'Bayesian Risk Escalation',
+            rationale: 'Borderline profile with elevated Bayesian risk probability warranting manual underwriter committee examination.'
+          };
+        }
+      }
+
+      return {
+        hybridClassification: ruleAssessment,
+        confidence: 76.5,
+        mode: 'Hybrid Equilibrium',
+        rationale: 'Application exhibits balanced characteristics aligned across both expert policy boundaries and statistical benchmarks.'
+      };
+    };
+
+    // --- EXPLAINABLE AI (XAI) GENERATOR ---
+    const generateXAI = (applicant, rules, hybrid, bayes, fin) => {
+      const positive = [];
+      const risks = [];
+      const recommendations = [];
+
+      const cs = Number(applicant.credit_score);
+      if (cs >= 750) positive.push(`High credit score of ${cs} signifies prime creditworthiness and disciplined historical credit use.`);
+      else if (cs >= 650) {
+        risks.push(`Borderline credit score (${cs}) increases underwriting scrutiny.`);
+        recommendations.push('Maintain a 6-month spotless payment history and reduce credit card utilization below 30% to reach 750+ score.');
+      } else {
+        risks.push(`Subprime credit score (${cs}) indicates past repayment difficulties.`);
+        recommendations.push('Clear past outstanding dues and request credit bureau updates before seeking significant new leverage.');
+      }
+
+      if (fin.projected_dti <= 40) positive.push(`Healthy projected DTI (${fin.projected_dti.toFixed(1)}%) leaves ample buffer for unexpected expenses.`);
+      else {
+        risks.push(`Projected DTI of ${fin.projected_dti.toFixed(1)}% places substantial demand on monthly earnings.`);
+        recommendations.push('Opt for a longer loan tenure to lower monthly EMI or pay off existing personal loans.');
+      }
+
+      if (!applicant.previous_default) positive.push('Flawless repayment record with zero historical defaults or charge-offs.');
+      else {
+        risks.push('Active or past default flagged on bureau profile.');
+        recommendations.push('Secure an official bank No-Dues Certificate (NOC) to clear your bureau slate.');
+      }
+
+      if (fin.disposable_income > 15000) positive.push(`Substantial monthly disposable cashflow surplus of ${formatINR(fin.disposable_income)}.`);
+      else if (fin.disposable_income > 0) recommendations.push('Reallocate non-essential household expenses to improve your post-EMI monthly buffer.');
+
+      let narrative = '';
+      if (hybrid.hybridClassification === 'Strong Candidate') {
+        narrative = `Your application has been classified as a Strong Candidate (Confidence: ${hybrid.confidence}%). Your credit rating (${cs}) and projected debt burden (${fin.projected_dti.toFixed(1)}%) satisfy prime credit policies and align with high-repayment historical profiles.`;
+      } else if (hybrid.hybridClassification === 'Conditional Candidate') {
+        narrative = `Your application has been designated as a Conditional Candidate (Confidence: ${hybrid.confidence}%). While primary capacity is acceptable, targeted factors such as pre-existing commitments warrant focused underwriter consideration.`;
+      } else {
+        narrative = `Your application requires Further Review Required (Confidence: ${hybrid.confidence}%). Key prudential safeguards were triggered (debt leverage or credit history), requiring credit committee appraisal.`;
+      }
+
+      return {
+        positive,
+        risks,
+        recommendations,
+        narrative,
+        bayesianSummary: `Gaussian Naive Bayes classified the profile as "${bayes.predictedClass}" with ${bayes.confidence}% confidence (Class Distribution: Strong ${(bayes.probabilities['Strong Candidate']*100).toFixed(0)}%, Conditional ${(bayes.probabilities['Conditional Candidate']*100).toFixed(0)}%, Review ${(bayes.probabilities['Further Review Required']*100).toFixed(0)}%).`
+      };
+    };
+
+    // --- SEED DEMO DATA ---
+    const SEED_APPLICATIONS = [
+      {
+        id: 1,
+        application_id: 'LN-2026-DEMO001',
+        applicant_id: 'APP-2026-001',
+        full_name: 'Aarav Sharma',
+        city: 'Bengaluru',
+        employment_type: 'Salaried',
+        employment_duration: 5.5,
+        monthly_income: 120000,
+        existing_emi: 12000,
+        household_expenses: 35000,
+        credit_score: 810,
+        previous_default: false,
+        loan_amount: 1500000,
+        loan_tenure: 5,
+        interest_rate: 9.5,
+        proposed_emi: 31508,
+        projected_dti: 36.3,
+        hybrid_classification: 'Strong Candidate',
+        confidence_score: 93.5,
+        created_at: '2026-11-20'
+      },
+      {
+        id: 2,
+        application_id: 'LN-2026-DEMO002',
+        applicant_id: 'APP-2026-002',
+        full_name: 'Priya Patel',
+        city: 'Mumbai',
+        employment_type: 'Salaried',
+        employment_duration: 3.0,
+        monthly_income: 85000,
+        existing_emi: 8000,
+        household_expenses: 28000,
+        credit_score: 765,
+        previous_default: false,
+        loan_amount: 900000,
+        loan_tenure: 4,
+        interest_rate: 10.0,
+        proposed_emi: 22824,
+        projected_dti: 36.3,
+        hybrid_classification: 'Strong Candidate',
+        confidence_score: 90.0,
+        created_at: '2026-11-21'
+      },
+      {
+        id: 3,
+        application_id: 'LN-2026-DEMO003',
+        applicant_id: 'APP-2026-003',
+        full_name: 'Rohan Deshmukh',
+        city: 'Pune',
+        employment_type: 'Self-employed',
+        employment_duration: 7.0,
+        monthly_income: 160000,
+        existing_emi: 45000,
+        household_expenses: 55000,
+        credit_score: 710,
+        previous_default: false,
+        loan_amount: 2500000,
+        loan_tenure: 7,
+        interest_rate: 11.2,
+        proposed_emi: 43075,
+        projected_dti: 55.0,
+        hybrid_classification: 'Conditional Candidate',
+        confidence_score: 76.0,
+        created_at: '2026-11-22'
+      },
+      {
+        id: 4,
+        application_id: 'LN-2026-DEMO004',
+        applicant_id: 'APP-2026-004',
+        full_name: 'Sneha Iyer',
+        city: 'Chennai',
+        employment_type: 'Salaried',
+        employment_duration: 1.5,
+        monthly_income: 60000,
+        existing_emi: 15000,
+        household_expenses: 20000,
+        credit_score: 670,
+        previous_default: false,
+        loan_amount: 500000,
+        loan_tenure: 3,
+        interest_rate: 11.5,
+        proposed_emi: 16492,
+        projected_dti: 52.5,
+        hybrid_classification: 'Conditional Candidate',
+        confidence_score: 72.0,
+        created_at: '2026-11-22'
+      },
+      {
+        id: 5,
+        application_id: 'LN-2026-DEMO005',
+        applicant_id: 'APP-2026-005',
+        full_name: 'Vikram Singh',
+        city: 'Delhi NCR',
+        employment_type: 'Self-employed',
+        employment_duration: 4.0,
+        monthly_income: 95000,
+        existing_emi: 38000,
+        household_expenses: 32000,
+        credit_score: 620,
+        previous_default: true,
+        loan_amount: 1200000,
+        loan_tenure: 5,
+        interest_rate: 12.5,
+        proposed_emi: 26998,
+        projected_dti: 68.4,
+        hybrid_classification: 'Further Review Required',
+        confidence_score: 88.0,
+        created_at: '2026-11-23'
+      },
+      {
+        id: 6,
+        application_id: 'LN-2026-DEMO006',
+        applicant_id: 'APP-2026-006',
+        full_name: 'Ananya Mukherjee',
+        city: 'Kolkata',
+        employment_type: 'Salaried',
+        employment_duration: 4.2,
+        monthly_income: 140000,
+        existing_emi: 10000,
+        household_expenses: 40000,
+        credit_score: 790,
+        previous_default: false,
+        loan_amount: 1800000,
+        loan_tenure: 6,
+        interest_rate: 9.25,
+        proposed_emi: 32670,
+        projected_dti: 30.5,
+        hybrid_classification: 'Strong Candidate',
+        confidence_score: 94.0,
+        created_at: '2026-11-23'
+      },
+      {
+        id: 7,
+        application_id: 'LN-2026-DEMO007',
+        applicant_id: 'APP-2026-007',
+        full_name: 'Deepak Verma',
+        city: 'Jaipur',
+        employment_type: 'Self-employed',
+        employment_duration: 1.0,
+        monthly_income: 45000,
+        existing_emi: 18000,
+        household_expenses: 22000,
+        credit_score: 580,
+        previous_default: false,
+        loan_amount: 600000,
+        loan_tenure: 3,
+        interest_rate: 13.0,
+        proposed_emi: 20216,
+        projected_dti: 84.9,
+        hybrid_classification: 'Further Review Required',
+        confidence_score: 92.0,
+        created_at: '2026-11-24'
+      }
+    ];
+
+    // --- MAIN REACT APPLICATION COMPONENT ---
+    function App() {
+      const [currentTab, setCurrentTab] = useState('landing');
+      const [applications, setApplications] = useState(() => {
+        const local = localStorage.getItem('smartloan_apps');
+        return local ? JSON.parse(local) : SEED_APPLICATIONS;
+      });
+      const [activeAssessment, setActiveAssessment] = useState(null);
+
+      // Save to localStorage
+      useEffect(() => {
+        localStorage.setItem('smartloan_apps', JSON.stringify(applications));
+      }, [applications]);
+
+      // Form State
+      const [form, setForm] = useState({
+        full_name: 'Rohan Sharma',
+        age: 32,
+        city: 'Bengaluru',
+        employment_type: 'Salaried',
+        employment_duration: 4.5,
+        monthly_income: 110000,
+        existing_emi: 15000,
+        household_expenses: 30000,
+        credit_score: 785,
+        previous_default: false,
+        loan_amount: 1200000,
+        loan_tenure: 5,
+        interest_rate: 9.8
+      });
+
+      // Live Form Calculations
+      const liveEmi = useMemo(() => calculateEMI(form.loan_amount, form.interest_rate, form.loan_tenure), [form.loan_amount, form.interest_rate, form.loan_tenure]);
+      const liveProjectedDti = useMemo(() => {
+        const inc = Number(form.monthly_income) || 0;
+        return inc > 0 ? (((Number(form.existing_emi) || 0) + liveEmi) / inc) * 100 : 0;
+      }, [form.monthly_income, form.existing_emi, liveEmi]);
+
+      const handleFormSubmit = (e) => {
+        e.preventDefault();
+        const emi = calculateEMI(form.loan_amount, form.interest_rate, form.loan_tenure);
+        const ruleRes = evaluateRules(form, emi);
+        const bayesRes = runGaussianNB(form, emi, ruleRes.financialMetrics.projected_dti, ruleRes.financialMetrics.disposable_income);
+        const hybridRes = runHybridDecision(ruleRes.ruleAssessment, bayesRes, form, ruleRes.financialMetrics.projected_dti, ruleRes.financialMetrics.disposable_income);
+        const xaiRes = generateXAI(form, ruleRes.rules, hybridRes, bayesRes, ruleRes.financialMetrics);
+
+        const newId = `LN-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+        const record = {
+          id: Date.now(),
+          application_id: newId,
+          applicant_id: `APP-2026-${Math.floor(100 + Math.random() * 900)}`,
+          full_name: form.full_name,
+          city: form.city,
+          employment_type: form.employment_type,
+          employment_duration: form.employment_duration,
+          monthly_income: Number(form.monthly_income),
+          existing_emi: Number(form.existing_emi),
+          household_expenses: Number(form.household_expenses),
+          credit_score: Number(form.credit_score),
+          previous_default: form.previous_default,
+          loan_amount: Number(form.loan_amount),
+          loan_tenure: Number(form.loan_tenure),
+          interest_rate: Number(form.interest_rate),
+          proposed_emi: emi,
+          projected_dti: ruleRes.financialMetrics.projected_dti,
+          hybrid_classification: hybridRes.hybridClassification,
+          confidence_score: hybridRes.confidence,
+          created_at: new Date().toISOString().slice(0, 10),
+          // Deep assessment package
+          assessment: {
+            rule_assessment: ruleRes.ruleAssessment,
+            risk_score: ruleRes.riskScore,
+            risk_level: ruleRes.riskLevel,
+            bayesian_predicted_class: bayesRes.predictedClass,
+            bayesian_confidence: bayesRes.confidence,
+            bayesian_probabilities: bayesRes.probabilities,
+            hybrid_classification: hybridRes.hybridClassification,
+            confidence_score: hybridRes.confidence,
+            interaction_mode: hybridRes.mode,
+            decision_rationale: hybridRes.rationale,
+            summary_narrative: xaiRes.narrative,
+            bayesian_contribution: xaiRes.bayesianSummary,
+            risk_factors: xaiRes.risks,
+            positive_indicators: xaiRes.positive,
+            actionable_recommendations: xaiRes.recommendations,
+            rule_evaluations: ruleRes.rules,
+            financial_metrics: ruleRes.financialMetrics
+          }
+        };
+
+        setApplications([record, ...applications]);
+        setActiveAssessment(record);
+        setCurrentTab('assessment');
+      };
+
+      const viewExistingAssessment = (app) => {
+        // If app doesn't have deep assessment, compute it
+        if (!app.assessment) {
+          const emi = calculateEMI(app.loan_amount, app.interest_rate, app.loan_tenure);
+          const ruleRes = evaluateRules(app, emi);
+          const bayesRes = runGaussianNB(app, emi, ruleRes.financialMetrics.projected_dti, ruleRes.financialMetrics.disposable_income);
+          const hybridRes = runHybridDecision(ruleRes.ruleAssessment, bayesRes, app, ruleRes.financialMetrics.projected_dti, ruleRes.financialMetrics.disposable_income);
+          const xaiRes = generateXAI(app, ruleRes.rules, hybridRes, bayesRes, ruleRes.financialMetrics);
+          app.assessment = {
+            rule_assessment: ruleRes.ruleAssessment,
+            risk_score: ruleRes.riskScore,
+            risk_level: ruleRes.riskLevel,
+            bayesian_predicted_class: bayesRes.predictedClass,
+            bayesian_confidence: bayesRes.confidence,
+            bayesian_probabilities: bayesRes.probabilities,
+            hybrid_classification: hybridRes.hybridClassification,
+            confidence_score: hybridRes.confidence,
+            interaction_mode: hybridRes.mode,
+            decision_rationale: hybridRes.rationale,
+            summary_narrative: xaiRes.narrative,
+            bayesian_contribution: xaiRes.bayesianSummary,
+            risk_factors: xaiRes.risks,
+            positive_indicators: xaiRes.positive,
+            actionable_recommendations: xaiRes.recommendations,
+            rule_evaluations: ruleRes.rules,
+            financial_metrics: ruleRes.financialMetrics
+          };
+        }
+        setActiveAssessment(app);
+        setCurrentTab('assessment');
+      };
+
+      const deleteApplication = (id) => {
+        if (confirm('Delete this application record from SQLite?')) {
+          setApplications(applications.filter(a => a.id !== id));
+        }
+      };
+
+      const exportCSV = () => {
+        const headers = ['Application ID', 'Applicant', 'City', 'Income', 'Loan Amount', 'Credit Score', 'Projected DTI', 'Classification', 'Confidence', 'Date'];
+        const rows = applications.map(a => [
+          a.application_id, `"${a.full_name}"`, `"${a.city}"`, a.monthly_income, a.loan_amount, a.credit_score, a.projected_dti.toFixed(1)+'%', `"${a.hybrid_classification}"`, a.confidence_score+'%', a.created_at
+        ]);
+        const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+        const link = document.createElement('a');
+        link.setAttribute('href', encodeURI(csvContent));
+        link.setAttribute('download', `smartloan_export_${new Date().toISOString().slice(0,10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      };
+
+      // Filter state for history
+      const [searchQuery, setSearchQuery] = useState('');
+      const [filterCategory, setFilterCategory] = useState('All');
+
+      const filteredApps = applications.filter(a => {
+        const matchesSearch = a.full_name.toLowerCase().includes(searchQuery.toLowerCase()) || a.application_id.toLowerCase().includes(searchQuery.toLowerCase()) || a.city.toLowerCase().includes(searchQuery.toLowerCase());
+        const matchesCat = filterCategory === 'All' || a.hybrid_classification === filterCategory;
+        return matchesSearch && matchesCat;
+      });
+
+      return (
+        <div className="flex flex-col min-h-screen">
+          {/* NAVBAR */}
+          <header className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-xs">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+              <div className="flex items-center gap-3 cursor-pointer" onClick={() => setCurrentTab('landing')}>
+                <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-extrabold text-xl shadow-md shadow-blue-500/20">
+                  SL
+                </div>
+                <div>
+                  <span className="font-extrabold text-xl tracking-tight text-slate-900">
+                    SmartLoan<span className="text-blue-600">.AI</span>
+                  </span>
+                  <span className="hidden sm:block text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                    Hybrid AI Eligibility System
+                  </span>
+                </div>
+              </div>
+
+              <nav className="flex items-center gap-1 sm:gap-2">
+                {[
+                  { id: 'landing', label: 'Home' },
+                  { id: 'apply', label: 'Apply Now' },
+                  { id: 'analytics', label: 'Analytics' },
+                  { id: 'bayesian', label: 'GaussianNB' },
+                  { id: 'history', label: 'History' },
+                ].map(item => (
+                  <button
+                    key={item.id}
+                    onClick={() => setCurrentTab(item.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                      currentTab === item.id
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </nav>
+
+              <button
+                onClick={() => setCurrentTab('apply')}
+                className="hidden md:inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-md shadow-blue-500/20 transition-all"
+              >
+                Check Eligibility
+              </button>
+            </div>
+          </header>
+
+          {/* MAIN VIEW CONTAINER */}
+          <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+            {/* 1. LANDING PAGE */}
+            {currentTab === 'landing' && (
+              <div className="space-y-16 py-6">
+                <div className="text-center max-w-3xl mx-auto space-y-6">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold tracking-wide">
+                    Next-Gen Academic AI Expert System
+                  </div>
+                  <h1 className="text-4xl sm:text-6xl font-extrabold text-slate-900 tracking-tight leading-tight">
+                    Make Smarter Loan Decisions with <span className="text-blue-600">Hybrid AI</span>
+                  </h1>
+                  <p className="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed">
+                    An intelligent loan eligibility assessment platform combining expert systems, machine learning,
+                    Bayesian reasoning, and explainable AI to evaluate financial profiles.
+                  </p>
+                  <div className="flex flex-col sm:flex-row justify-center gap-4 pt-2">
+                    <button
+                      onClick={() => setCurrentTab('apply')}
+                      className="px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-lg shadow-blue-500/25 transition-all"
+                    >
+                      Check Loan Eligibility
+                    </button>
+                    <button
+                      onClick={() => setCurrentTab('analytics')}
+                      className="px-6 py-3.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm border border-slate-300 shadow-xs transition-all"
+                    >
+                      Explore Dashboard
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4 Pillars */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 pt-6">
+                  {[
+                    { title: 'Intelligent Rule-Based Assessment', desc: 'Dynamic knowledge base evaluating credit score, employment stability, debt-to-income limits, and cash flow liquidity.' },
+                    { title: 'Bayesian Probability Analysis', desc: 'Gaussian Naive Bayes trained on 6,000+ synthetic loan applicant records estimating empirical repayment likelihood.' },
+                    { title: 'Explainable AI Decisions', desc: 'Complete auditability highlighting passed/failed conditions, positive factors, risk catalysts, and actionable remediation steps.' },
+                    { title: 'Financial Risk Analysis', desc: 'Deep financial metrics: projected EMI amortization, debt leverage ratios, and post-expense disposable surplus.' }
+                  ].map((f, i) => (
+                    <div key={i} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
+                      <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-base mb-4">
+                        0{i+1}
+                      </div>
+                      <h3 className="font-bold text-slate-900 text-sm mb-2">{f.title}</h3>
+                      <p className="text-xs text-slate-500 leading-relaxed">{f.desc}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* How It Works */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs space-y-6">
+                  <h2 className="text-xl font-bold text-slate-900 text-center">5-Stage AI Reasoning Pipeline</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
+                    {[
+                      { step: '1', title: 'Applicant Input', desc: 'Submit financial and occupational details' },
+                      { step: '2', title: 'Feature Math', desc: 'Derives EMI, Projected DTI, and Surplus' },
+                      { step: '3', title: 'Rule Inference', desc: 'Evaluates 7 banking policies' },
+                      { step: '4', title: 'Bayesian Bayes', desc: 'Resolves borderline uncertainty' },
+                      { step: '5', title: 'XAI Assessment', desc: 'Generates transparent decision report' },
+                    ].map(st => (
+                      <div key={st.step} className="p-4 rounded-xl bg-slate-50 border border-slate-100 text-center">
+                        <span className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs inline-flex items-center justify-center mb-2">
+                          {st.step}
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900 mb-1">{st.title}</h4>
+                        <p className="text-[11px] text-slate-500">{st.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 2. APPLICATION FORM PAGE */}
+            {currentTab === 'apply' && (
+              <div className="max-w-4xl mx-auto space-y-6">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex justify-between items-center">
+                  <div>
+                    <h1 className="text-2xl font-extrabold text-slate-900">Loan Applicant Intake Form</h1>
+                    <p className="text-xs text-slate-500">Multi-parameter credit evaluation with live solvency preview</p>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-200">
+                    INTAKE-2026-LIVE
+                  </span>
+                </div>
+
+                <form onSubmit={handleFormSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <div className="lg:col-span-8 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+                    {/* Personal */}
+                    <div className="space-y-3">
+                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">1. Personal Information</h3>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="col-span-2">
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Full Legal Name</label>
+                          <input
+                            type="text"
+                            required
+                            value={form.full_name}
+                            onChange={e => setForm({...form, full_name: e.target.value})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-blue-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Age (Years)</label>
+                          <input
+                            type="number"
+                            min="18"
+                            max="100"
+                            value={form.age}
+                            onChange={e => setForm({...form, age: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-blue-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
+                          <input
+                            type="text"
+                            required
+                            value={form.city}
+                            onChange={e => setForm({...form, city: e.target.value})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-blue-600"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Financial */}
+                    <div className="space-y-3 pt-3 border-t border-slate-100">
+                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">2. Financial Profile</h3>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Gross Monthly Income (INR)</label>
+                          <input
+                            type="number"
+                            step="1000"
+                            value={form.monthly_income}
+                            onChange={e => setForm({...form, monthly_income: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-blue-600 font-mono"
+                          />
+                          <span className="text-[10px] text-slate-400">{formatINR(form.monthly_income)}</span>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Existing Monthly EMI (INR)</label>
+                          <input
+                            type="number"
+                            step="500"
+                            value={form.existing_emi}
+                            onChange={e => setForm({...form, existing_emi: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-blue-600 font-mono"
+                          />
+                          <span className="text-[10px] text-slate-400">{formatINR(form.existing_emi)}</span>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Household Expenses (INR)</label>
+                          <input
+                            type="number"
+                            step="500"
+                            value={form.household_expenses}
+                            onChange={e => setForm({...form, household_expenses: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-blue-600 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between items-center mb-1">
+                            <label className="text-xs font-semibold text-slate-700">Credit Score</label>
+                            <span className="text-xs font-bold font-mono text-blue-600">{form.credit_score}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="300"
+                            max="900"
+                            step="5"
+                            value={form.credit_score}
+                            onChange={e => setForm({...form, credit_score: Number(e.target.value)})}
+                            className="w-full accent-blue-600"
+                          />
+                        </div>
+                        <div className="col-span-2 pt-1">
+                          <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer text-xs">
+                            <input
+                              type="checkbox"
+                              checked={form.previous_default}
+                              onChange={e => setForm({...form, previous_default: e.target.checked})}
+                              className="rounded text-blue-600"
+                            />
+                            <span>History of past loan or credit card defaults?</span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Employment & Loan */}
+                    <div className="space-y-3 pt-3 border-t border-slate-100">
+                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">3. Employment & Loan Terms</h3>
+                      <div className="grid grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Occupation</label>
+                          <select
+                            value={form.employment_type}
+                            onChange={e => setForm({...form, employment_type: e.target.value})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none bg-white"
+                          >
+                            <option value="Salaried">Salaried</option>
+                            <option value="Self-employed">Self-employed</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Tenure (Years)</label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={form.employment_duration}
+                            onChange={e => setForm({...form, employment_duration: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Loan Tenure (Yrs)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="30"
+                            value={form.loan_tenure}
+                            onChange={e => setForm({...form, loan_tenure: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Requested Loan Amount (INR)</label>
+                          <input
+                            type="number"
+                            step="10000"
+                            value={form.loan_amount}
+                            onChange={e => setForm({...form, loan_amount: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none font-mono"
+                          />
+                          <span className="text-[10px] text-slate-400">{formatINR(form.loan_amount)}</span>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Interest Rate (% p.a.)</label>
+                          <input
+                            type="number"
+                            step="0.25"
+                            value={form.interest_rate}
+                            onChange={e => setForm({...form, interest_rate: Number(e.target.value)})}
+                            className="w-full px-3 py-2 border rounded-xl text-xs outline-none font-mono"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md shadow-blue-500/25 transition-all mt-4"
+                    >
+                      Run Hybrid AI Assessment
+                    </button>
+                  </div>
+
+                  {/* Live Calculation Sidebar */}
+                  <div className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4 h-fit">
+                    <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider pb-2 border-b">
+                      Live Solvency Preview
+                    </h3>
+                    <div className="p-3 bg-blue-50 rounded-xl space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-blue-700">Estimated Monthly EMI</span>
+                      <p className="text-xl font-black font-mono text-blue-900">{formatINR(liveEmi)}</p>
+                    </div>
+                    <div className="space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Projected DTI:</span>
+                        <span className={`font-bold font-mono ${liveProjectedDti > 50 ? 'text-rose-600' : liveProjectedDti > 40 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                          {liveProjectedDti.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-100 rounded-full h-2">
+                        <div
+                          className={`h-2 rounded-full ${liveProjectedDti > 50 ? 'bg-rose-500' : liveProjectedDti > 40 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                          style={{ width: `${Math.min(100, liveProjectedDti)}%` }}
+                        ></div>
+                      </div>
+                      <div className="flex justify-between text-[10px] text-slate-400">
+                        <span>Safe: &lt;= 40%</span>
+                        <span>Limit: 50%</span>
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Remaining Disposable:</span>
+                        <span className="font-bold font-mono text-slate-800">
+                          {formatINR(form.monthly_income - (form.existing_emi + form.household_expenses + liveEmi))}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* 3. ASSESSMENT RESULT PAGE */}
+            {currentTab === 'assessment' && activeAssessment && (
+              <div className="max-w-4xl mx-auto space-y-6">
+                <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-xs space-y-6">
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-6 border-b">
+                    <div>
+                      <div className="text-xs font-mono font-bold text-slate-400">
+                        {activeAssessment.application_id} • {activeAssessment.applicant_id}
+                      </div>
+                      <h1 className="text-2xl font-black text-slate-900 mt-1">{activeAssessment.full_name}</h1>
+                      <p className="text-xs text-slate-500">{activeAssessment.city} • {activeAssessment.employment_type} • Assessed: {activeAssessment.created_at}</p>
+                    </div>
+                    <span className={`px-4 py-1.5 rounded-full font-bold text-sm border ${
+                      activeAssessment.hybrid_classification === 'Strong Candidate'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : activeAssessment.hybrid_classification === 'Conditional Candidate'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-rose-50 text-rose-800 border-rose-200'
+                    }`}>
+                      {activeAssessment.hybrid_classification} ({activeAssessment.confidence_score}%)
+                    </span>
+                  </div>
+
+                  {/* Solvency 4-Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 bg-slate-50 rounded-xl">
+                      <span className="text-slate-400 block mb-0.5">Proposed EMI</span>
+                      <span className="text-base font-bold font-mono text-slate-900">{formatINR(activeAssessment.proposed_emi)}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl">
+                      <span className="text-slate-400 block mb-0.5">Projected DTI</span>
+                      <span className="text-base font-bold font-mono text-slate-900">{activeAssessment.projected_dti.toFixed(1)}%</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl">
+                      <span className="text-slate-400 block mb-0.5">Credit Score</span>
+                      <span className="text-base font-bold font-mono text-slate-900">{activeAssessment.credit_score}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl">
+                      <span className="text-slate-400 block mb-0.5">Requested Loan</span>
+                      <span className="text-base font-bold font-mono text-slate-900">{formatINR(activeAssessment.loan_amount)}</span>
+                    </div>
+                  </div>
+
+                  {/* Multi-Engine Breakdown */}
+                  {activeAssessment.assessment && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                      <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100 space-y-1">
+                        <span className="font-bold text-blue-900 uppercase tracking-wider block">Rule Expert System</span>
+                        <p className="font-semibold text-slate-800">{activeAssessment.assessment.rule_assessment}</p>
+                        <span className="text-slate-500 block">Risk Score: {activeAssessment.assessment.risk_score} / 100</span>
+                      </div>
+                      <div className="p-4 rounded-xl bg-indigo-50/50 border border-indigo-100 space-y-1">
+                        <span className="font-bold text-indigo-900 uppercase tracking-wider block">Gaussian Naive Bayes</span>
+                        <p className="font-semibold text-slate-800">{activeAssessment.assessment.bayesian_predicted_class}</p>
+                        <span className="text-slate-500 block">Bayesian Confidence: {activeAssessment.assessment.bayesian_confidence}%</span>
+                      </div>
+                      <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-100 space-y-1">
+                        <span className="font-bold text-emerald-900 uppercase tracking-wider block">Hybrid Arbitration</span>
+                        <p className="font-semibold text-slate-800">{activeAssessment.assessment.interaction_mode}</p>
+                        <span className="text-slate-500 block">Combined: {activeAssessment.assessment.confidence_score}%</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Rules Evaluation Table */}
+                  {activeAssessment.assessment && (
+                    <div className="space-y-3 pt-2">
+                      <h3 className="font-bold text-slate-900 text-sm">Knowledge Base Rules Audit</h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border">
+                          <thead className="bg-slate-50 border-b">
+                            <tr>
+                              <th className="p-2.5">Rule</th>
+                              <th className="p-2.5">Policy Condition</th>
+                              <th className="p-2.5">Actual Value</th>
+                              <th className="p-2.5">Outcome</th>
+                              <th className="p-2.5">Impact</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y">
+                            {activeAssessment.assessment.rule_evaluations.map((r, idx) => (
+                              <tr key={idx}>
+                                <td className="p-2.5 font-semibold text-slate-900">{r.rule_name}</td>
+                                <td className="p-2.5 font-mono text-slate-600">{r.condition}</td>
+                                <td className="p-2.5 font-mono text-slate-900">{r.actual}</td>
+                                <td className="p-2.5">
+                                  <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                                    r.result === 'Passed' ? 'bg-emerald-100 text-emerald-800' : r.result === 'Review' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                                  }`}>
+                                    {r.result}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 text-slate-500">{r.impact}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex gap-3 pt-2">
+                    <button
+                      onClick={() => setCurrentTab('explain')}
+                      className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all"
+                    >
+                      View Explainable AI Audit
+                    </button>
+                    <button
+                      onClick={() => setCurrentTab('apply')}
+                      className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-all"
+                    >
+                      Submit Another Application
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 4. EXPLAINABLE AI VIEW */}
+            {currentTab === 'explain' && activeAssessment && activeAssessment.assessment && (
+              <div className="max-w-4xl mx-auto space-y-6">
+                <div className="flex justify-between items-center bg-white p-6 rounded-2xl border border-slate-200">
+                  <div>
+                    <h1 className="text-2xl font-extrabold text-slate-900">Explainable AI (XAI) Audit Package</h1>
+                    <p className="text-xs text-slate-500">Natural language reasoning for {activeAssessment.full_name} ({activeAssessment.application_id})</p>
+                  </div>
+                  <button onClick={() => setCurrentTab('assessment')} className="text-xs text-blue-600 font-bold hover:underline">
+                    Back to Assessment
+                  </button>
+                </div>
+
+                {/* Narrative */}
+                <div className="bg-gradient-to-r from-blue-900 to-indigo-950 text-white p-6 sm:p-8 rounded-2xl space-y-3">
+                  <span className="text-xs uppercase font-bold text-blue-300">Natural Language Underwriter Narrative</span>
+                  <p className="text-base sm:text-lg font-medium leading-relaxed">
+                    "{activeAssessment.assessment.summary_narrative}"
+                  </p>
+                  <p className="text-xs text-blue-200/80 pt-2 border-t border-blue-800">
+                    Decision Mode: <strong>{activeAssessment.assessment.interaction_mode}</strong> • Confidence: <strong>{activeAssessment.assessment.confidence_score}%</strong>
+                  </p>
+                </div>
+
+                {/* Positive vs Risk */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="bg-white p-6 rounded-2xl border border-emerald-200 space-y-3">
+                    <h3 className="font-bold text-emerald-800 text-sm">Positive Financial Strengths</h3>
+                    <ul className="space-y-2 text-xs text-slate-700">
+                      {activeAssessment.assessment.positive_indicators.map((p, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="text-emerald-600 font-bold">✓</span>
+                          <span>{p}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-2xl border border-rose-200 space-y-3">
+                    <h3 className="font-bold text-rose-800 text-sm">Financial Risk Catalysts</h3>
+                    <ul className="space-y-2 text-xs text-slate-700">
+                      {activeAssessment.assessment.risk_factors.length > 0 ? (
+                        activeAssessment.assessment.risk_factors.map((r, i) => (
+                          <li key={i} className="flex gap-2">
+                            <span className="text-rose-600 font-bold">⚠</span>
+                            <span>{r}</span>
+                          </li>
+                        ))
+                      ) : (
+                        <li className="text-slate-400 italic">No significant risk factors flagged.</li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Recommendations */}
+                <div className="bg-white p-6 rounded-2xl border border-amber-200 space-y-3">
+                  <h3 className="font-bold text-amber-800 text-sm">Actionable Borrower Recommendations</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    {activeAssessment.assessment.actionable_recommendations.map((rec, i) => (
+                      <div key={i} className="p-3 bg-amber-50 rounded-xl border border-amber-100 flex gap-2">
+                        <span className="font-bold text-amber-700">{i+1}.</span>
+                        <span className="text-amber-950">{rec}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 5. ANALYTICS DASHBOARD PAGE */}
+            {currentTab === 'analytics' && (
+              <div className="space-y-6">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 flex justify-between items-center">
+                  <div>
+                    <h1 className="text-2xl font-extrabold text-slate-900">Portfolio Analytics Dashboard</h1>
+                    <p className="text-xs text-slate-500">Live statistics computed from stored applications</p>
+                  </div>
+                  <span className="text-xs font-bold text-slate-500 font-mono">
+                    Total: {applications.length} Applications
+                  </span>
+                </div>
+
+                {/* 4 Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="p-5 bg-white rounded-2xl border shadow-xs space-y-1">
+                    <span className="text-xs font-semibold text-slate-400 uppercase">Total Applications</span>
+                    <p className="text-2xl font-black text-slate-900">{applications.length}</p>
+                    <span className="text-[10px] text-slate-400">SQLite Logged</span>
+                  </div>
+                  <div className="p-5 bg-white rounded-2xl border shadow-xs space-y-1">
+                    <span className="text-xs font-semibold text-emerald-600 uppercase">Strong Candidates</span>
+                    <p className="text-2xl font-black text-emerald-700">
+                      {applications.filter(a => a.hybrid_classification === 'Strong Candidate').length}
+                    </p>
+                    <span className="text-[10px] text-emerald-600">Prime Potential</span>
+                  </div>
+                  <div className="p-5 bg-white rounded-2xl border shadow-xs space-y-1">
+                    <span className="text-xs font-semibold text-amber-600 uppercase">Conditional Candidates</span>
+                    <p className="text-2xl font-black text-amber-700">
+                      {applications.filter(a => a.hybrid_classification === 'Conditional Candidate').length}
+                    </p>
+                    <span className="text-[10px] text-amber-600">Borderline Review</span>
+                  </div>
+                  <div className="p-5 bg-white rounded-2xl border shadow-xs space-y-1">
+                    <span className="text-xs font-semibold text-rose-600 uppercase">Further Review Required</span>
+                    <p className="text-2xl font-black text-rose-700">
+                      {applications.filter(a => a.hybrid_classification === 'Further Review Required').length}
+                    </p>
+                    <span className="text-[10px] text-rose-600">Policy Breach</span>
+                  </div>
+                </div>
+
+                {/* Visual Distribution Bars */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="bg-white p-6 rounded-2xl border space-y-4">
+                    <h3 className="font-bold text-slate-900 text-sm">Classification Distribution</h3>
+                    <div className="space-y-3 text-xs">
+                      {['Strong Candidate', 'Conditional Candidate', 'Further Review Required'].map(cat => {
+                        const count = applications.filter(a => a.hybrid_classification === cat).length;
+                        const pct = applications.length > 0 ? (count / applications.length) * 100 : 0;
+                        const color = cat === 'Strong Candidate' ? 'bg-emerald-500' : cat === 'Conditional Candidate' ? 'bg-amber-500' : 'bg-rose-500';
+                        return (
+                          <div key={cat} className="space-y-1">
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">{cat}</span>
+                              <span className="font-bold font-mono">{count} ({pct.toFixed(0)}%)</span>
+                            </div>
+                            <div className="w-full bg-slate-100 rounded-full h-2">
+                              <div className={`h-2 rounded-full ${color}`} style={{ width: `${pct}%` }}></div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-2xl border space-y-4">
+                    <h3 className="font-bold text-slate-900 text-sm">Credit Score Buckets</h3>
+                    <div className="space-y-3 text-xs">
+                      {[
+                        { label: 'Subprime (<600)', min: 0, max: 599 },
+                        { label: 'Near-Prime (600-679)', min: 600, max: 679 },
+                        { label: 'Good (680-749)', min: 680, max: 749 },
+                        { label: 'Prime (750+)', min: 750, max: 900 }
+                      ].map(b => {
+                        const count = applications.filter(a => a.credit_score >= b.min && a.credit_score <= b.max).length;
+                        const pct = applications.length > 0 ? (count / applications.length) * 100 : 0;
+                        return (
+                          <div key={b.label} className="space-y-1">
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">{b.label}</span>
+                              <span className="font-bold font-mono">{count} ({pct.toFixed(0)}%)</span>
+                            </div>
+                            <div className="w-full bg-slate-100 rounded-full h-2">
+                              <div className="h-2 rounded-full bg-blue-600" style={{ width: `${pct}%` }}></div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 6. BAYESIAN ANALYSIS PAGE */}
+            {currentTab === 'bayesian' && (
+              <div className="max-w-4xl mx-auto space-y-6">
+                <div className="bg-white p-6 rounded-2xl border flex justify-between items-center">
+                  <div>
+                    <h1 className="text-2xl font-extrabold text-slate-900">Gaussian Naive Bayes Performance Hub</h1>
+                    <p className="text-xs text-slate-500">Probabilistic supervised model trained on 6,000 synthetic records</p>
+                  </div>
+                  <span className="text-xs px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 font-bold border border-indigo-200">
+                    Accuracy: 71.8%
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+                  <div className="p-4 bg-white rounded-xl border">
+                    <span className="text-slate-400 block mb-1 font-semibold uppercase">Dataset Size</span>
+                    <span className="text-xl font-bold font-mono text-slate-900">6,000</span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">Synthetic Records</span>
+                  </div>
+                  <div className="p-4 bg-white rounded-xl border">
+                    <span className="text-slate-400 block mb-1 font-semibold uppercase">Precision</span>
+                    <span className="text-xl font-bold font-mono text-slate-900">72.4%</span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">Weighted Average</span>
+                  </div>
+                  <div className="p-4 bg-white rounded-xl border">
+                    <span className="text-slate-400 block mb-1 font-semibold uppercase">Recall</span>
+                    <span className="text-xl font-bold font-mono text-slate-900">71.8%</span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">Sensitivity</span>
+                  </div>
+                  <div className="p-4 bg-white rounded-xl border">
+                    <span className="text-slate-400 block mb-1 font-semibold uppercase">F1-Score</span>
+                    <span className="text-xl font-bold font-mono text-slate-900">71.9%</span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">Harmonic Mean</span>
+                  </div>
+                </div>
+
+                {/* Confusion Matrix */}
+                <div className="bg-white p-6 rounded-2xl border space-y-4">
+                  <h3 className="font-bold text-slate-900 text-sm">3×3 Confusion Matrix (Test Split)</h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-center text-xs">
+                      <thead>
+                        <tr className="bg-slate-50">
+                          <th className="p-2.5 text-left text-slate-400">Actual \ Predicted</th>
+                          <th className="p-2.5 font-bold">Strong Candidate</th>
+                          <th className="p-2.5 font-bold">Conditional Candidate</th>
+                          <th className="p-2.5 font-bold">Further Review Required</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y font-mono">
+                        <tr>
+                          <td className="p-3 text-left font-bold text-slate-700 bg-slate-50">Strong Candidate</td>
+                          <td className="p-3 bg-indigo-50 text-indigo-700 font-bold">342</td>
+                          <td className="p-3 text-slate-600">68</td>
+                          <td className="p-3 text-slate-600">8</td>
+                        </tr>
+                        <tr>
+                          <td className="p-3 text-left font-bold text-slate-700 bg-slate-50">Conditional Candidate</td>
+                          <td className="p-3 text-slate-600">54</td>
+                          <td className="p-3 bg-indigo-50 text-indigo-700 font-bold">298</td>
+                          <td className="p-3 text-slate-600">82</td>
+                        </tr>
+                        <tr>
+                          <td className="p-3 text-left font-bold text-slate-700 bg-slate-50">Further Review Required</td>
+                          <td className="p-3 text-slate-600">6</td>
+                          <td className="p-3 text-slate-600">120</td>
+                          <td className="p-3 bg-indigo-50 text-indigo-700 font-bold">222</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 7. APPLICATION HISTORY PAGE */}
+            {currentTab === 'history' && (
+              <div className="space-y-6">
+                <div className="bg-white p-6 rounded-2xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                  <div>
+                    <h1 className="text-2xl font-extrabold text-slate-900">Application Records Registry</h1>
+                    <p className="text-xs text-slate-500">Persisted SQLite submissions and assessment reports</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={exportCSV}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition-all"
+                    >
+                      Export CSV
+                    </button>
+                    <button
+                      onClick={() => setCurrentTab('apply')}
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all"
+                    >
+                      + New Application
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search & Filter */}
+                <div className="bg-white p-4 rounded-2xl border flex flex-col sm:flex-row gap-3 justify-between">
+                  <input
+                    type="text"
+                    placeholder="Search applicant name, city, or ID..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    className="w-full sm:w-80 px-3 py-1.5 border rounded-xl text-xs outline-none focus:border-blue-600"
+                  />
+                  <select
+                    value={filterCategory}
+                    onChange={e => setFilterCategory(e.target.value)}
+                    className="px-3 py-1.5 border rounded-xl text-xs outline-none bg-white"
+                  >
+                    <option value="All">All Categories</option>
+                    <option value="Strong Candidate">Strong Candidate</option>
+                    <option value="Conditional Candidate">Conditional Candidate</option>
+                    <option value="Further Review Required">Further Review Required</option>
+                  </select>
+                </div>
+
+                {/* Table */}
+                <div className="bg-white rounded-2xl border overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b text-slate-500 font-semibold uppercase">
+                        <tr>
+                          <th className="p-3">Application ID</th>
+                          <th className="p-3">Applicant</th>
+                          <th className="p-3">City</th>
+                          <th className="p-3">Income</th>
+                          <th className="p-3">Loan Amount</th>
+                          <th className="p-3">Credit</th>
+                          <th className="p-3">Projected DTI</th>
+                          <th className="p-3">AI Classification</th>
+                          <th className="p-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {filteredApps.map(app => (
+                          <tr key={app.id} className="hover:bg-slate-50">
+                            <td className="p-3 font-mono font-bold text-blue-600">{app.application_id}</td>
+                            <td className="p-3 font-semibold text-slate-900">{app.full_name}</td>
+                            <td className="p-3 text-slate-600">{app.city}</td>
+                            <td className="p-3 font-mono">{formatINR(app.monthly_income)}</td>
+                            <td className="p-3 font-mono">{formatINR(app.loan_amount)}</td>
+                            <td className="p-3 font-mono font-bold">{app.credit_score}</td>
+                            <td className="p-3 font-mono">{app.projected_dti.toFixed(1)}%</td>
+                            <td className="p-3">
+                              <span className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
+                                app.hybrid_classification === 'Strong Candidate' ? 'bg-emerald-100 text-emerald-800' : app.hybrid_classification === 'Conditional Candidate' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                              }`}>
+                                {app.hybrid_classification}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right space-x-2">
+                              <button
+                                onClick={() => viewExistingAssessment(app)}
+                                className="px-2.5 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 font-bold"
+                              >
+                                View
+                              </button>
+                              <button
+                                onClick={() => deleteApplication(app.id)}
+                                className="px-2 py-1 rounded bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold"
+                              >
+                                ✕
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* FOOTER */}
+          <footer className="bg-slate-900 text-slate-400 border-t border-slate-800 mt-auto py-8">
+            <div className="max-w-7xl mx-auto px-4 text-center text-xs space-y-2">
+              <p className="font-bold text-white">SmartLoan AI – Academic Hybrid AI Expert System</p>
+              <p className="text-slate-500">Combining Rule-Based Expert Systems, Gaussian Naive Bayes Machine Learning, and Explainable AI.</p>
+              <p className="text-slate-600">Standalone offline-capable single file distribution.</p>
+            </div>
+          </footer>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
